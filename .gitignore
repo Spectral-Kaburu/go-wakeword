@@ -1,0 +1,4 @@
+/wakeword
+/wakeword-test
+*.log
+*.log.*
