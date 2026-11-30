@@ -35,6 +35,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -131,7 +132,7 @@ func main() {
 		"folder of wake-phrase reference .wav recordings (default $WW_REFS, else <dir>/refs)")
 	flag.Float64Var(&eng.threshold, "threshold", 0.1,
 		"DTW cosine distance threshold (0-1); detection fires when the closest reference scores BELOW it")
-	vadMode := flag.Int("vad-mode", 3, "WebRTC VAD aggressiveness 0-3 (3 = maximum noise rejection)")
+	vadMode := flag.Int("vad-mode", 2, "WebRTC VAD aggressiveness 0-3 (2 = default; raise for noisy rooms)")
 	flag.Float64Var(&eng.vadSilence, "vad-silence", 1.2,
 		"seconds of continuous silence that ends a recording")
 	flag.Float64Var(&eng.preSpeechTimeout, "pre-speech-timeout", 5.0,
@@ -888,11 +889,29 @@ func resampleTo16k(pcm []int16, fromRate int) []int16 {
 
 // ─── WAV saving ──────────────────────────────────────────────────────────────
 
+// uniqueWavPath makes path free by appending -1, -2, … before the extension.
+// Filenames are second-granular, so a very short -vad-silence (or a machine
+// fast enough to finish two utterances inside one second) would otherwise
+// silently overwrite the earlier recording.
+func uniqueWavPath(path string) string {
+	if _, err := os.Stat(path); err != nil {
+		return path // does not exist yet — os.Stat returning error means free
+	}
+	ext := filepath.Ext(path)
+	stem := path[:len(path)-len(ext)]
+	for i := 1; ; i++ {
+		candidate := stem + "-" + strconv.Itoa(i) + ext
+		if _, err := os.Stat(candidate); err != nil {
+			return candidate
+		}
+	}
+}
+
 func saveWav(chunks [][]int16, dir string) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, time.Now().Format("20060102_150405")+".wav")
+	path := uniqueWavPath(filepath.Join(dir, time.Now().Format("20060102_150405")+".wav"))
 
 	total := 0
 	for _, c := range chunks {
